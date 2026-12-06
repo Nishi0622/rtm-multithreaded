@@ -1231,9 +1231,8 @@ public abstract class EntityTrainBase extends EntityVehicleBase<TrainConfig> imp
             }
 
             //ForgeChunkManager.reorderChunk(this.ticket, chunk);//並び替え
-            this.loadedChunks.forEach(chunk -> ForgeChunkManager.forceChunk(this.ticket, chunk));
             ChunkCoordIntPair myChunk = new ChunkCoordIntPair(x, z);//省くと機能しない
-            ForgeChunkManager.forceChunk(this.ticket, myChunk);
+            RTMChunkManager.forceChunks(this.ticket, this.loadedChunks, myChunk);
         }
     }
 

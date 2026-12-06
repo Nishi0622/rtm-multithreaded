@@ -1,5 +1,7 @@
 package jp.kaiz.kaizpatch.rtm.rail.util
 
+import jp.ngt.ngtlib.math.LinePoint
+import jp.ngt.ngtlib.math.NearestPointSearch
 import jp.ngt.rtm.rail.util.RailMap
 import jp.ngt.rtm.rail.util.RailMapBasic
 import jp.ngt.rtm.rail.util.RailPosition
@@ -36,22 +38,19 @@ class RailMapSection(
 
     override fun getNearlestPoint(split: Int, x: Double, z: Double): Int {
         if (split <= 0) return 0
-        var nearest = 0
-        var distance = Double.MAX_VALUE
-        for (index in 0..split) {
-            val point = getRailPos(split, index)
-            val dx = x - point[1]
-            val dz = z - point[0]
-            val current = dx * dx + dz * dz
-            if (current < distance) {
-                distance = current
-                nearest = index
-            }
-        }
-        return nearest
+        // 全点を順に調べるのと同じ結果 (NearestPointSearch参照)
+        return NearestPointSearch.search(
+            { index, out -> getRailPos(split, index, out) },
+            0, split, x, 0.0, z, 0.0, 0.0, 0, getRailPosStep(split), LinePoint()
+        )
     }
 
+    override fun getRailPosStep(split: Int): Double =
+        if (split > 0) source.railPosSpeed * ratioLength / split else Double.NaN
+
     override fun getRailPos(split: Int, index: Int): DoubleArray = source.getRailPos(sourceRatio(split, index))
+
+    override fun getRailPos(split: Int, index: Int, out: LinePoint) = source.getRailPos(sourceRatio(split, index), out)
 
     override fun getRailHeight(split: Int, index: Int): Double = source.getRailHeight(sourceRatio(split, index))
 

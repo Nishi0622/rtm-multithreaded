@@ -2,12 +2,15 @@ package jp.ngt.rtm.rail.util;
 
 import jp.ngt.ngtlib.math.BezierCurve;
 import jp.ngt.ngtlib.math.ILine;
+import jp.ngt.ngtlib.math.LinePoint;
 import jp.ngt.ngtlib.math.NGTMath;
 import jp.ngt.ngtlib.math.StraightLine;
 import net.minecraft.world.World;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class RailMapBasic extends RailMap {
     /**
@@ -24,6 +27,8 @@ public class RailMapBasic extends RailMap {
 
     protected final List<int[]> rails = new ArrayList<>();
     protected double length;
+    private static final Map<Class<?>, Boolean> BASIC_RAIL_POS = new ConcurrentHashMap<>();
+    private final boolean directRailPos = usesBasicRailPos(this.getClass());
     // version 0: RTM original or KaizPatch 1.6.0.older
     // version 1: KaizPatch 1.7.0...
     public final int fixRTMRailMapVersion;
@@ -150,6 +155,60 @@ public class RailMapBasic extends RailMap {
 
     public double[] getRailPos(double ratio) {
         return this.lineHorizontal.getPoint(ratio);
+    }
+
+    @Override
+    public void getRailPos(int par1, int par2, LinePoint out) {
+        if (this.directRailPos) {
+            double ratio = par1 == 0 ? 0.0D : (double) par2 / (double) par1;
+            this.lineHorizontal.getPoint(ratio, out);
+        } else {
+            super.getRailPos(par1, par2, out);
+        }
+    }
+
+    @Override
+    public double getRailPosStep(int split) {
+        return split > 0 ? this.getRailPosSpeed() / (double) split : Double.NaN;
+    }
+
+    /**
+     * 割合(0.0～1.0)を1動かしたときにgetRailPosの点が動く距離の上限。分からなければNaN
+     */
+    public double getRailPosSpeed() {
+        return this.directRailPos ? this.lineHorizontal.getMaxPointSpeed() : Double.NaN;
+    }
+
+    /**
+     * getRailPos(ratio) と同じ値を、配列を作らずに out へ入れる
+     */
+    public void getRailPos(double ratio, LinePoint out) {
+        if (this.directRailPos) {
+            this.lineHorizontal.getPoint(ratio, out);
+        } else {
+            double[] pos = this.getRailPos(ratio);
+            out.x = pos[0];
+            out.y = pos[1];
+        }
+    }
+
+    /**
+     * getRailPos を上書きしていないクラスかどうか (転車台や坂、アドオンの派生クラスは上書きした方を必ず通す)
+     */
+    private static boolean usesBasicRailPos(Class<?> clazz) {
+        Boolean cached = BASIC_RAIL_POS.get(clazz);
+        if (cached == null) {
+            boolean basic;
+            try {
+                basic = clazz.getMethod("getRailPos", int.class, int.class).getDeclaringClass() == RailMapBasic.class
+                        && clazz.getMethod("getRailPos", double.class).getDeclaringClass() == RailMapBasic.class;
+            } catch (Exception e) {
+                basic = false;
+            }
+            BASIC_RAIL_POS.put(clazz, basic);
+            return basic;
+        }
+        return cached;
     }
 
     /**

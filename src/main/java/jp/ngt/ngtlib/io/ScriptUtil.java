@@ -9,9 +9,18 @@ import javax.script.Invocable;
 import javax.script.ScriptEngine;
 import javax.script.ScriptException;
 import java.io.IOException;
+import java.util.Collections;
+import java.util.Map;
+import java.util.Set;
+import java.util.WeakHashMap;
+import java.util.concurrent.ConcurrentHashMap;
 
 public final class ScriptUtil {
     private static NashornScriptEngineFactory SEM;
+    /**
+     * 呼んだが存在しなかった関数 (エンジンごと)
+     */
+    private static final Map<ScriptEngine, Set<String>> MISSING_FUNCTIONS = Collections.synchronizedMap(new WeakHashMap<ScriptEngine, Set<String>>());
 
 
     private static void init() {
@@ -67,10 +76,27 @@ public final class ScriptUtil {
     }
 
     public static Object doScriptIgnoreError(ScriptEngine se, String func, Object... args) {
+        Set<String> missing = MISSING_FUNCTIONS.get(se);
+        if (missing != null && missing.contains(func)) {
+            return null;
+        }
+
         try {
-            return doScriptFunction(se, func, args);
+            return ((Invocable) se).invokeFunction(func, args);
+        } catch (NoSuchMethodException e) {
+            //スクリプトに関数が無い場合、毎tick例外とスタックトレースを出し続けないよう、1回だけ記録して以後は呼ばない
+            synchronized (MISSING_FUNCTIONS) {
+                Set<String> set = MISSING_FUNCTIONS.get(se);
+                if (set == null) {
+                    set = Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>());
+                    MISSING_FUNCTIONS.put(se, set);
+                }
+                set.add(func);
+            }
+            new RuntimeException("Script exec error : " + func, e).printStackTrace();
+            return null;
         } catch (Exception e) {
-            e.printStackTrace();
+            new RuntimeException("Script exec error : " + func, e).printStackTrace();
             return null;
         }
     }

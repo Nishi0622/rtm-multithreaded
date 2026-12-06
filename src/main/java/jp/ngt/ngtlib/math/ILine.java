@@ -18,6 +18,23 @@ public interface ILine {
     }
 
     /**
+     * getPoint(ratio) と同じ値を、配列を作らずに out へ入れる。
+     */
+    default void getPoint(double ratio, LinePoint out) {
+        double[] point = this.getPoint(ratio);
+        out.x = point[0];
+        out.y = point[1];
+    }
+
+    /**
+     * 割合(0.0～1.0)を1動かしたときに点が動く距離の上限。<br>
+     * つまり割合がdだけ違う2点は、必ずこの値×d以下の距離にある。分からなければNaN。
+     */
+    default double getMaxPointSpeed() {
+        return Double.NaN;
+    }
+
+    /**
      * @param par1 分割数
      * @param par2 x
      * @param par3 z

@@ -29,6 +29,18 @@ public abstract class EntityVehiclePart extends Entity {
 
     private EntityLivingBase rider;
 
+    /**
+     * 親車両を探し直した回数 (見つからない間、毎tick全Entityを調べないようにする)
+     */
+    private int parentSearchCount;
+    /**
+     * 前回位置を更新したときの車両の位置と向き, 自分の位置 (Server Only)
+     */
+    private double lastVehicleX, lastVehicleY, lastVehicleZ;
+    private float lastVehicleYaw, lastVehiclePitch, lastVehicleRoll;
+    private double lastPartX, lastPartY, lastPartZ;
+    private boolean partPosCached;
+
     public EntityVehiclePart(World par1) {
         super(par1);
     }
@@ -165,18 +177,86 @@ public abstract class EntityVehiclePart extends Entity {
             this.prevRotationYaw = this.rotationYaw;
         } else {
             if (this.unloadedParent != null) {
-                if (this.loadTrainFromUUID(this.unloadedParent)) {
-                    this.unloadedParent = null;
+                //読み込み直後は毎tick、その後は1秒に1回だけ探す
+                if (this.parentSearchCount < 40 || this.parentSearchCount % 20 == 0) {
+                    if (this.loadTrainFromUUID(this.unloadedParent)) {
+                        this.unloadedParent = null;
+                    }
                 }
+                ++this.parentSearchCount;
             }
 
             super.onUpdate();
 
             EntityVehicleBase vehicle = this.getVehicle();
             if (vehicle != null) {
-                this.updatePartPos(vehicle);
+                if (this.worldObj.isRemote || this.needsUpdatePos || this.isVehicleMoved(vehicle)) {
+                    this.updatePartPos(vehicle);
+                    this.savePartPosState(vehicle);
+                }
             }
         }
+    }
+
+    /**
+     * 車両に付いている部品は、水・溶岩・火・ポータルの判定をしない。<br>
+     * (Entityの共通処理は毎tick当たり判定内のブロックを調べるので、座席の数だけ負荷になる)
+     */
+    @Override
+    public void onEntityUpdate() {
+        if (this.worldObj.isRemote || this.isIndependent || this.parent == null || this.parent.isDead) {
+            super.onEntityUpdate();
+            return;
+        }
+
+        if (this.ridingEntity != null && this.ridingEntity.isDead) {
+            this.ridingEntity = null;
+        }
+        this.prevDistanceWalkedModified = this.distanceWalkedModified;
+        this.prevPosX = this.posX;
+        this.prevPosY = this.posY;
+        this.prevPosZ = this.posZ;
+        this.prevRotationPitch = this.rotationPitch;
+        this.prevRotationYaw = this.rotationYaw;
+        if (this.posY < -64.0D) {
+            this.kill();
+        }
+    }
+
+    /**
+     * 車両に付いていて、位置が車両から決まる状態かどうか
+     */
+    public boolean isAttachedToVehicle() {
+        if (this.isIndependent) {
+            return false;
+        }
+        EntityVehicleBase vehicle = this.getVehicle();
+        return vehicle != null && !vehicle.isDead;
+    }
+
+    /**
+     * 前回の位置更新から、車両か自分が動いたかどうか (Server Only)
+     */
+    private boolean isVehicleMoved(EntityVehicleBase vehicle) {
+        return !this.partPosCached
+                || vehicle.posX != this.lastVehicleX || vehicle.posY != this.lastVehicleY || vehicle.posZ != this.lastVehicleZ
+                || vehicle.rotationYaw != this.lastVehicleYaw || vehicle.rotationPitch != this.lastVehiclePitch
+                || vehicle.rotationRoll != this.lastVehicleRoll
+                || this.posX != this.lastPartX || this.posY != this.lastPartY || this.posZ != this.lastPartZ
+                || this.rotationYaw != vehicle.rotationYaw || this.rotationPitch != vehicle.rotationPitch;
+    }
+
+    private void savePartPosState(EntityVehicleBase vehicle) {
+        this.lastVehicleX = vehicle.posX;
+        this.lastVehicleY = vehicle.posY;
+        this.lastVehicleZ = vehicle.posZ;
+        this.lastVehicleYaw = vehicle.rotationYaw;
+        this.lastVehiclePitch = vehicle.rotationPitch;
+        this.lastVehicleRoll = vehicle.rotationRoll;
+        this.lastPartX = this.posX;
+        this.lastPartY = this.posY;
+        this.lastPartZ = this.posZ;
+        this.partPosCached = true;
     }
 
     /**
@@ -235,6 +315,7 @@ public abstract class EntityVehiclePart extends Entity {
         this.dataWatcher.updateObject(21, x);
         this.dataWatcher.updateObject(22, y);
         this.dataWatcher.updateObject(23, z);
+        this.partPosCached = false;
     }
 
     /**

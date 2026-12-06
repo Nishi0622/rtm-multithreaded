@@ -1,6 +1,8 @@
 package jp.kaiz.kaizpatch.rtm.rail.util
 
 import jp.kaiz.kaizpatch.rtm.rail.TileEntityLargeRailSectionCore
+import jp.ngt.ngtlib.math.LinePoint
+import jp.ngt.ngtlib.math.NearestPointSearch
 import jp.ngt.rtm.rail.TileEntityLargeRailBase
 import jp.ngt.rtm.rail.TileEntityLargeRailCore
 import jp.ngt.rtm.rail.util.RailMap
@@ -140,19 +142,11 @@ object RailTransitionResolver {
             .coerceAtLeast(1)
         val indexMin = max(0, previousIndex - indexMargin)
         val indexMax = min(split, previousIndex + indexMargin)
-        var nearest = previousIndex
-        var nearestDistance = Double.MAX_VALUE
-        for (index in indexMin..indexMax) {
-            val point = map.getRailPos(split, index)
-            val dx = x - point[1]
-            val dz = z - point[0]
-            val distance = dx * dx + dz * dz
-            if (distance < nearestDistance) {
-                nearestDistance = distance
-                nearest = index
-            }
-        }
-        return nearest
+        // 全点を順に調べるのと同じ結果 (NearestPointSearch参照)
+        return NearestPointSearch.search(
+            { index, out -> map.getRailPos(split, index, out) },
+            indexMin, indexMax, x, 0.0, z, 0.0, 0.0, previousIndex, map.getRailPosStep(split), LinePoint()
+        )
     }
 
     internal fun shouldKeepCurrentSectionCore(

@@ -53,6 +53,18 @@ public final class StraightLine implements ILine {
     }
 
     @Override
+    public double getMaxPointSpeed() {
+        return this.length;
+    }
+
+    @Override
+    public void getPoint(double ratio, LinePoint out) {
+        double d0 = Math.max(0.0D, Math.min(1.0D, ratio));
+        out.x = this.startX + ((this.endX - this.startX) * d0);
+        out.y = this.startY + ((this.endY - this.startY) * d0);
+    }
+
+    @Override
     public int getNearlestPoint(int par1, double y, double x) {
         double t;
         if (Double.isNaN(this.slope)) {

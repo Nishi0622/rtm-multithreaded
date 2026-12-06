@@ -42,6 +42,16 @@ public final class BezierCurve implements ILine {
     }
 
     @Override
+    public void getPoint(double ratio, LinePoint out) {
+        this.curve.pointAt(this.arcLength.parameterAt(ratio, out), out);
+    }
+
+    @Override
+    public double getMaxPointSpeed() {
+        return this.arcLength.getMaxPointSpeed();
+    }
+
+    @Override
     public double getSlope(int split, int index) {
         return this.getSlope(split == 0 ? 0.0D : (double) index / split);
     }
@@ -58,18 +68,12 @@ public final class BezierCurve implements ILine {
 
     @Override
     public int getNearlestPoint(int split, double y, double x) {
-        int nearest = -1;
-        double shortest = Double.MAX_VALUE;
-        for (int index = 0; index < split; index++) {
-            double[] point = this.getPoint(split, index);
-            double dx = x - point[0];
-            double dy = y - point[1];
-            double distance = dx * dx + dy * dy;
-            if (distance < shortest) {
-                shortest = distance;
-                nearest = index;
-            }
+        if (split <= 0) {
+            return -1;
         }
-        return nearest;
+        //全点を順に調べるのと同じ結果 (NearestPointSearch参照)
+        final int split0 = split;
+        return NearestPointSearch.search((index, out) -> this.getPoint((double) index / split0, out),
+                0, split - 1, y, 0.0D, x, 0.0D, 0.0D, -1, this.getMaxPointSpeed() / split, new LinePoint());
     }
 }

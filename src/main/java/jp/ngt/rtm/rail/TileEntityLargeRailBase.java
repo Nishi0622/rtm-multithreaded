@@ -80,6 +80,16 @@ public class TileEntityLargeRailBase extends TileEntityCustom implements ILargeR
         }
     }
 
+    /**
+     * 土台(コア以外)はサーバー側では毎tickやることがないので、tick対象から外す。<br>
+     * 長い路線ではレールのブロック数だけTileEntityがあり、何もしなくても1つずつ呼ばれて負荷になる。<br>
+     * コアは{@link TileEntityLargeRailCore}で従来通りtrueを返す。
+     */
+    @Override
+    public boolean canUpdate() {
+        return this.worldObj == null || this.worldObj.isRemote;
+    }
+
     @Override
     public void updateEntity() {
         super.updateEntity();

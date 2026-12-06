@@ -308,6 +308,11 @@ public abstract class TileEntityLargeRailCore extends TileEntityLargeRailBase {
     }
 
     @Override
+    public boolean canUpdate() {
+        return true;
+    }
+
+    @Override
     public void updateEntity() {
         super.updateEntity();
 

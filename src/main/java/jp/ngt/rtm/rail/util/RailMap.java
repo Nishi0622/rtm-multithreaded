@@ -1,6 +1,7 @@
 package jp.ngt.rtm.rail.util;
 
 import jp.ngt.ngtlib.io.NGTLog;
+import jp.ngt.ngtlib.math.LinePoint;
 import jp.ngt.ngtlib.math.NGTMath;
 import jp.ngt.ngtlib.math.Vec3;
 import jp.ngt.rtm.RTMBlock;
@@ -35,6 +36,24 @@ public abstract class RailMap {
     public abstract int getNearlestPoint(int paramInt, double paramDouble1, double paramDouble2);
 
     public abstract double[] getRailPos(int paramInt1, int paramInt2);
+
+    /**
+     * getRailPos(split, index) と同じ値を、配列を作らずに out へ入れる (out.x = [0] = z, out.y = [1] = x)。<br>
+     * 台車の位置探索のように、同じレールの点を続けて大量に調べる所で使う。
+     */
+    public void getRailPos(int split, int index, LinePoint out) {
+        double[] pos = this.getRailPos(split, index);
+        out.x = pos[0];
+        out.y = pos[1];
+    }
+
+    /**
+     * 分割数splitのとき、隣り合うindexの点 (getRailPos) どうしの距離の上限。分からなければNaN。<br>
+     * 位置探索で、調べなくてよい範囲を飛ばすのに使う。
+     */
+    public double getRailPosStep(int split) {
+        return Double.NaN;
+    }
 
     public abstract double getRailHeight(int paramInt1, int paramInt2);
 

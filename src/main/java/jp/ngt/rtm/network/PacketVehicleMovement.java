@@ -44,6 +44,18 @@ public class PacketVehicleMovement implements IMessage, IMessageHandler<PacketVe
         }
     }
 
+    /**
+     * 送る内容が全て同じならtrue (同じなら送り直す必要がない)
+     */
+    public boolean isSameMovement(PacketVehicleMovement par1) {
+        return this.entityId == par1.entityId && this.type == par1.type
+                && this.trainX == par1.trainX && this.trainY == par1.trainY && this.trainZ == par1.trainZ
+                && Float.floatToIntBits(this.trainYaw) == Float.floatToIntBits(par1.trainYaw)
+                && Float.floatToIntBits(this.trainPitch) == Float.floatToIntBits(par1.trainPitch)
+                && Float.floatToIntBits(this.trainRoll) == Float.floatToIntBits(par1.trainRoll)
+                && Float.floatToIntBits(this.trainSpeed) == Float.floatToIntBits(par1.trainSpeed);
+    }
+
     @Override
     public void toBytes(ByteBuf buffer) {
         buffer.writeInt(this.entityId);

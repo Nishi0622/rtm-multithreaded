@@ -4,6 +4,7 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import jp.ngt.ngtlib.util.NGTUtil;
 import jp.ngt.rtm.entity.vehicle.EntityVehicleBase;
+import jp.ngt.rtm.entity.vehicle.VehicleTrackerEntry;
 import net.minecraft.entity.EntityLiving;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.init.Items;
@@ -17,6 +18,10 @@ import java.util.List;
 
 public class EntityFloor extends EntityVehiclePart {
     private int seatType;
+    /**
+     * VehicleTrackerEntryを生成したかどうか
+     */
+    private boolean tracked;
 
     public EntityFloor(World par1) {
         super(par1);
@@ -59,6 +64,10 @@ public class EntityFloor extends EntityVehiclePart {
 
     @Override
     public void onUpdate() {
+        if (!this.worldObj.isRemote && !this.tracked) {
+            //座席の位置はクライアントが車両から計算するので、移動パケットを送らないTrackerEntryに差し替える
+            this.tracked = VehicleTrackerEntry.trackingVehicle(this);
+        }
         super.onUpdate();
     }
 

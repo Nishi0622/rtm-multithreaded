@@ -4,7 +4,9 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import jp.kaiz.kaizpatch.rtm.rail.util.RailTransitionResolver;
 import jp.ngt.ngtlib.io.NGTLog;
+import jp.ngt.ngtlib.math.LinePoint;
 import jp.ngt.ngtlib.math.NGTMath;
+import jp.ngt.ngtlib.math.NearestPointSearch;
 import jp.ngt.ngtlib.math.Vec3;
 import jp.ngt.ngtlib.protection.Lockable;
 import jp.ngt.ngtlib.world.NGTWorld;
@@ -55,6 +57,7 @@ public class EntityBogie extends Entity implements Lockable {
      */
     public float movingYaw;
     private UUID unloadedTrain;
+    private int trainSearchCount;
     /**
      * BogieTrackerEntryを生成したかどうか
      */
@@ -66,6 +69,10 @@ public class EntityBogie extends Entity implements Lockable {
      * {x, y, z}
      */
     private final double[] posBuf = new double[3];
+    /**
+     * レール上の点を探すときの作業用
+     */
+    private final LinePoint railPosBuf = new LinePoint();
     /**
      * {yaw, pitch, yaw2}
      */
@@ -214,18 +221,14 @@ public class EntityBogie extends Entity implements Lockable {
             int indexMin = Math.max(indexNeg, 0);
             int indexMax = Math.min(indexPos, this.split);
             double[] fp = frontBogie.getPosBuf();
-            double dif = Double.MAX_VALUE;
             double tlSq = trainLength * trainLength;
-            for (int i = indexMin; i <= indexMax; ++i) {
-                double[] pxz = rm.getRailPos(this.split, i);
-                //先頭台車はまだ位置更新されてないので、bogie.getDistanceSq()は使わない
-                double lenTemp = this.getDistanceSq(pxz[1], py, pxz[0], fp[0], fp[1], fp[2]);
-                double difTemp = Math.abs(lenTemp - tlSq);
-                if (difTemp < dif) {
-                    dif = difTemp;
-                    pIndex = i;//理想の台車間距離と実際の距離の差が最も小さくなる点を求める
-                }
-            }
+            //理想の台車間距離と実際の距離の差が最も小さくなる点を求める
+            //先頭台車はまだ位置更新されてないので、bogie.getDistanceSq()は使わない
+            //(範囲内の全点を順に調べるのと同じ結果, NearestPointSearch参照)
+            final RailMap rm0 = rm;
+            final int split0 = this.split;
+            pIndex = NearestPointSearch.search((index, out) -> rm0.getRailPos(split0, index, out),
+                    indexMin, indexMax, fp[0], fp[1], fp[2], py, tlSq, 0, rm.getRailPosStep(this.split), this.railPosBuf);
         }
         this.prevPosIndex = pIndex;
 
@@ -546,9 +549,13 @@ public class EntityBogie extends Entity implements Lockable {
         if (this.unloadedTrain != null) {
             if (!this.worldObj.isRemote || this.worldObj instanceof NGTWorld)//ミニチュアで台車が?になるの防止
             {
-                if (this.loadTrainFromUUID(this.unloadedTrain)) {
-                    this.unloadedTrain = null;
+                //読み込み直後は毎tick、その後は1秒に1回だけ探す (見つからない間、毎tick全Entityを調べないようにする)
+                if (this.trainSearchCount < 40 || this.trainSearchCount % 20 == 0) {
+                    if (this.loadTrainFromUUID(this.unloadedTrain)) {
+                        this.unloadedTrain = null;
+                    }
                 }
+                ++this.trainSearchCount;
             }
         }
     }
