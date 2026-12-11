@@ -141,6 +141,31 @@ compileTestKotlin {
 
 build.dependsOn deobfJar
 
+// 負荷試験用MOD (サーバーにだけ入れる別jar)。本体のjarには含めない。
+// ./gradlew loadTestJar reobf で build/libs/rtm-loadtest-<version>.jar ができる
+sourceSets {
+    bench {
+        java {
+            srcDirs = ['src/bench/java']
+        }
+        compileClasspath += sourceSets.main.compileClasspath + sourceSets.main.output
+    }
+}
+
+compileBenchJava.options.encoding = 'UTF-8'
+
+task loadTestJar(type: Jar, dependsOn: 'benchClasses') {
+    from sourceSets.bench.output
+    baseName = 'rtm-loadtest'
+    version = '0.1'
+}
+
+reobf {
+    reobf(loadTestJar) { spec ->
+        spec.classpath = sourceSets.bench.compileClasspath
+    }
+}
+
 publishing {
     publications {
         maven(MavenPublication) {

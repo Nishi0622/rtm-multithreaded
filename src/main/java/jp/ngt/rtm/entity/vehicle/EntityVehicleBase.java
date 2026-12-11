@@ -1,5 +1,6 @@
 package jp.ngt.rtm.entity.vehicle;
 
+import jp.ngt.rtm.RTMConfig;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import jp.ngt.ngtlib.network.PacketNBT;
@@ -28,6 +29,16 @@ import java.util.List;
 import java.util.Objects;
 
 public abstract class EntityVehicleBase<T extends VehicleBaseConfig> extends Entity implements IModelSelectorWithType {
+    /**
+     * 車両を描画する距離 (バニラは当たり判定の大きさで決まり、約140ブロックで消える)
+     */
+    @SideOnly(Side.CLIENT)
+    @Override
+    public boolean isInRangeToRenderDist(double distSq) {
+        int range = RTMConfig.vehicleRenderDistance;
+        return range > 0 ? distSq < (double) range * (double) range : super.isInRangeToRenderDist(distSq);
+    }
+
     public static final int MAX_SEAT_ROTATION = 45;
     public static final int MAX_DOOR_MOVE = 60;
     public static final int MAX_PANTOGRAPH_MOVE = 40;
@@ -151,6 +162,12 @@ public abstract class EntityVehicleBase<T extends VehicleBaseConfig> extends Ent
     public void setFloor(EntityFloor par1)//EntityFloorから
     {
 //		this.floorLoaded = true;
+        if (!this.worldObj.isRemote && this.floorLoaded && !this.vehicleFloors.contains(par1)) {
+            //座席は車両の読み込みごとに作り直す。作り直した後に名乗り出た座席は保存データから遅れて読み込まれた
+            //古いものなので消す (残すと、読み込みのたびに同じ位置の座席が増えていく)
+            par1.setDead();
+            return;
+        }
         this.vehicleFloors.add(par1);
     }
 

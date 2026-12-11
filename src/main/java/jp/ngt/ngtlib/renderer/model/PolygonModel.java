@@ -261,7 +261,16 @@ public abstract class PolygonModel implements IModelNGT {
     }
 
     public PolygonModel deepCopy() {
-        return new PolygonModelSnapshot(this);
+        return new PolygonModelSnapshot(this, false);
+    }
+
+    /**
+     * 法線を計算し直さずに、いまの値のまま写す (速い)。<br>
+     * スクリプトの初期化用に、共有モデルと同じ中身の別物がほしいときに使う。
+     * 法線がまだ無いグループだけは計算する。
+     */
+    public PolygonModel copyKeepingNormals() {
+        return new PolygonModelSnapshot(this, true);
     }
 
     /////////////////////////////////////////////////////////////////////////////
@@ -328,12 +337,61 @@ public abstract class PolygonModel implements IModelNGT {
         private final FileType type;
         private final Map<String, Material> materials;
 
-        private PolygonModelSnapshot(PolygonModel source) {
+        private PolygonModelSnapshot(PolygonModel source, boolean keepNormals) {
             super(source.fileName, source.drawMode, source.accuracy);
             this.type = source.getType();
             System.arraycopy(source.sizeBox, 0, this.sizeBox, 0, this.sizeBox.length);
             this.materials = copyMaterialsFrom(source);
-            copyGroupsFrom(source);
+            if (keepNormals) {
+                for (GroupObject group : source.groupObjects) {
+                    this.groupObjects.add(copyGroupKeepingNormals(group, source.accuracy));
+                }
+            } else {
+                copyGroupsFrom(source);
+            }
+        }
+
+        private static GroupObject copyGroupKeepingNormals(GroupObject sourceGroup, VecAccuracy accuracy) {
+            GroupObject copiedGroup = new GroupObject(sourceGroup.name, sourceGroup.drawMode);
+            copiedGroup.smoothingAngle = sourceGroup.smoothingAngle;
+            List<Face> sourceFaces = sourceGroup.faces;
+            ArrayList<Face> copiedFaces = new ArrayList<>(sourceFaces.size());
+            boolean hasAllNormals = true;
+            for (Face sourceFace : sourceFaces) {
+                int size = sourceFace.vertices.length;
+                Face copiedFace = new Face(size, sourceFace.materialId);
+                for (int index = 0; index < size; ++index) {
+                    copiedFace.vertices[index] = sourceFace.vertices[index].copy(accuracy);
+                    copiedFace.textureCoordinates[index] = sourceFace.textureCoordinates[index].copy();
+                }
+                Vertex[] sourceNormals = sourceFace.vertexNormals;
+                if (hasAllNormals && sourceFace.faceNormal != null && sourceNormals != null && sourceNormals.length == size) {
+                    Vertex[] copiedNormals = new Vertex[size];
+                    for (int index = 0; index < size; ++index) {
+                        Vertex normal = sourceNormals[index];
+                        if (normal == null) {
+                            hasAllNormals = false;
+                            break;
+                        }
+                        copiedNormals[index] = normal.copy(accuracy);
+                    }
+                    copiedFace.vertexNormals = copiedNormals;
+                    copiedFace.faceNormal = sourceFace.faceNormal.copy(accuracy);
+                } else {
+                    hasAllNormals = false;
+                }
+                copiedFaces.add(copiedFace);
+            }
+            copiedGroup.faces = copiedFaces;
+            if (!hasAllNormals) {
+                //法線が欠けている: 元の写し方と同じく全部計算し直す
+                for (Face face : copiedFaces) {
+                    face.faceNormal = null;
+                    face.vertexNormals = null;
+                }
+                copiedGroup.calcVertexNormals(accuracy);
+            }
+            return copiedGroup;
         }
 
         private Map<String, Material> copyMaterialsFrom(PolygonModel source) {

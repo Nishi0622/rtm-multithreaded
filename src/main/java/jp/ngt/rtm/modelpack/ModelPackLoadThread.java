@@ -5,6 +5,7 @@ import jp.ngt.ngtlib.io.IProgressWatcher;
 import jp.ngt.ngtlib.io.NGTFileLoader;
 import jp.ngt.ngtlib.io.NGTJson;
 import jp.ngt.ngtlib.io.NGTLog;
+import jp.ngt.ngtlib.io.ScriptUtil;
 import jp.ngt.rtm.RTMConfig;
 import jp.ngt.rtm.RTMCore;
 import jp.ngt.rtm.modelpack.texture.TextureManager;
@@ -126,9 +127,15 @@ public final class ModelPackLoadThread extends Thread implements IProgressWatche
         }
 
         long l0 = System.nanoTime();
-        this.loadModelFromConfig();
+        ScriptUtil.setPackLoading(true);
+        try {
+            this.loadModelFromConfig();
+        } finally {
+            ScriptUtil.setPackLoading(false);
+        }
         long time = System.nanoTime() - l0;
         NGTLog.debug("Load time:" + time);
+        NGTLog.debug("[ScriptUtil] " + ScriptUtil.scriptStats());
 
         this.finish();
     }
@@ -154,7 +161,10 @@ public final class ModelPackLoadThread extends Thread implements IProgressWatche
                 executor = Executors.newWorkStealingPool();
                 break;
             default:
-                executor = Executors.newFixedThreadPool(Math.max(Runtime.getRuntime().availableProcessors() / 3, 1));
+                //元は「コア数÷3」。読み込みどうしの順番待ちを減らしたので、メインスレッド用に2つ残して使う
+                //-Dkaizpatch.modelLoadThreads=数 で変えられる (測定用)
+                executor = Executors.newFixedThreadPool(Math.max(Integer.getInteger("kaizpatch.modelLoadThreads",
+                        Runtime.getRuntime().availableProcessors() - 2), 1));
                 break;
         }
         try {

@@ -33,21 +33,44 @@ public class TileEntitySignal extends TileEntityPlaceable implements IProvideEle
     private int signalLevel = 0;
     public int tick;
 
+    /** falseなら元の動き (比べるためのスイッチ: -Dkaizpatch.signalUpdateOnlyOnChange=false) */
+    public static boolean ONLY_ON_CHANGE = !"false".equals(System.getProperty("kaizpatch.signalUpdateOnlyOnChange"));
+    /** クライアント: 地形の描き直しを一度でも頼んだか / そのときの土台のデータ */
+    private boolean renderedOnce;
+    /** 鯖: 最後にクライアントへ知らせた信号の強さ */
+    private int notifiedLevel;
+    private String lastBaseData = "";
+
     @Override
     public void readFromNBT(NBTTagCompound nbt) {
         if (!nbt.hasKey("blockDir")) {
             return;
         }
         super.readFromNBT(nbt);
+        int prevDirection = this.blockDirection;
+        Block prevBlock = this.renderBlock;
+        String prevModel = this.modelName;
         this.blockDirection = nbt.getInteger("blockDir");
         this.signalLevel = nbt.getInteger("Signal");
+        this.notifiedLevel = this.signalLevel;
         String s = nbt.getString("modelName");
-        this.setModelName(s);
+        if (!ONLY_ON_CHANGE || !s.equals(this.modelName) || this.myModelSet == null) {
+            this.setModelName(s);
+        }
         this.renderBlock = Block.getBlockFromName(nbt.getString("blockName"));
         this.getResourceState().readFromNBT(nbt.getCompoundTag("State"));
 
         if (this.worldObj != null && this.worldObj.isRemote) {
-            this.worldObj.markBlockForUpdate(this.xCoord, this.yCoord, this.zCoord);//描画の更新
+            //地形の描き直しは、地形に描かれる部分 (元のブロック・向き・モデル・土台) が変わったときだけにする。
+            //信号の強さや表示の中身は装置の描画 (毎フレーム) で描かれるので、描き直しは要らない。
+            //(元は受け取るたびに描き直していて、表示の中身を毎 tick 書き換える発車表示などの近くで、地形の描き直しが続いていた)
+            String base = nbt.hasKey("BaseBlockData") ? nbt.getCompoundTag("BaseBlockData").toString() : "";
+            if (!ONLY_ON_CHANGE || !this.renderedOnce || prevDirection != this.blockDirection || prevBlock != this.renderBlock
+                    || !prevModel.equals(this.modelName) || !base.equals(this.lastBaseData)) {
+                this.renderedOnce = true;
+                this.lastBaseData = base;
+                this.worldObj.markBlockForUpdate(this.xCoord, this.yCoord, this.zCoord);//描画の更新
+            }
         }
 
         if (nbt.hasKey("BaseBlockData")) {
@@ -82,6 +105,11 @@ public class TileEntitySignal extends TileEntityPlaceable implements IProvideEle
         }
 
         if (!this.getWorldObj().isRemote) {
+            if (ONLY_ON_CHANGE && this.signalLevel != this.notifiedLevel) {
+                this.notifiedLevel = this.signalLevel;
+                this.markDirty();
+                this.worldObj.markBlockForUpdate(this.xCoord, this.yCoord, this.zCoord);
+            }
             this.executer.execScript(this);
 
             if (this.renderBlock == RTMBlock.linePole && this.origTileEntity == null) {
@@ -106,6 +134,13 @@ public class TileEntitySignal extends TileEntityPlaceable implements IProvideEle
             ModelSetSignal modelSet = this.getModelSet();
             if (level > modelSet.maxSignalLevel) {
                 level = modelSet.maxSignalLevel;
+            }
+            //クライアントへ知らせるのは、毎 tick の処理 (updateEntity) で前に知らせた強さと違うときだけにする。
+            //(SignalController などが 1 tick に 2 回、別の強さを書き込むので、書くたびに知らせると毎 tick 装置の更新パケットが
+            // 見ている人全員へ飛び、受け取ったクライアントでは地形の描き直しが起きていた)
+            if (ONLY_ON_CHANGE) {
+                this.signalLevel = level;
+                return;
             }
             this.signalLevel = level;
             this.markDirty();

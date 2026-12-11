@@ -194,6 +194,19 @@ public class ProtectionManager {
         map.forEach((key, value) -> NGTCore.NETWORK_WRAPPER.sendToAll(new PacketProtection(key, value)));
     }
 
+    /**
+     * ログインしたプレイヤーにだけ送る。<br>
+     * (全員に送り直すと「保護の件数 × 接続人数」個のパケットになり、人数が多いサーバーではログインのたびに数秒止まる)
+     */
+    public void sendDataToClient(EntityPlayer player) {
+        if (!(player instanceof net.minecraft.entity.player.EntityPlayerMP)) {
+            return;
+        }
+        net.minecraft.entity.player.EntityPlayerMP target = (net.minecraft.entity.player.EntityPlayerMP) player;
+        Map<String, NBTTagCompound> map = this.getLockObj().getDatas();
+        map.forEach((key, value) -> NGTCore.NETWORK_WRAPPER.sendTo(new PacketProtection(key, value), target));
+    }
+
     public void receivePacket(String name, NBTTagCompound data) {
         if (data.hasKey(KEY_ID)) {
             this.getLockObj().setObject(name, data);

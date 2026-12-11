@@ -41,21 +41,25 @@ class FileCache<TValue>(
 
     fun getCachedValue(sha1: String): TValue? {
         require(isHex40IgnoreCase(sha1)) { "invalid sha hash" }
-        synchronized(lockFor(sha1)) {
+        // ロックの中ではファイルを丸ごと読むだけにして、中身の組み立て (重い) はロックの外でやる。
+        // (1バイトずつの read() が遅かったのと、同じロックに当たった別のファイルの読み込みまで待たされていたため)
+        val file = getFile(sha1)
+        val bytes = synchronized(lockFor(sha1)) {
             if (sha1 in writings) return null
-            val file = getFile(sha1)
             if (!file.exists()) return null
-            return readCache(file, sha1)
+            try {
+                Files.readAllBytes(file.toPath())
+            } catch (e: IOException) {
+                file.delete()
+                return null
+            }
         }
-    }
-
-    private fun readCache(file: File, sha1: String): TValue? {
         try {
-            return file.inputStream().buffered().use(deserialize)
+            return deserialize(DirectByteArrayInputStream(bytes))
         } catch (e: IOException) {
-            file.delete()
+            // 中身が壊れている: 消して作り直させる
+            discordCachedValue(sha1)
             return null
-        } finally {
         }
     }
 

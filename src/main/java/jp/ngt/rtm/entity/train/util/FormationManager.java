@@ -14,6 +14,7 @@ public final class FormationManager {
     private final boolean isRemote;
     private FormationData saveData;
     private final Map<Long, Formation> formationMap = new HashMap<>();
+    private long lastFormationId;
 
     public FormationManager(boolean par1) {
         this.isRemote = par1;
@@ -87,8 +88,20 @@ public final class FormationManager {
 		}*/
     }
 
+    /**
+     * 時刻を元にした、使われていないID<br>
+     * (同じミリ秒に複数の編成ができると、IDが重なって保存後に別の編成と混ざる)
+     */
     public long getNewFormationId() {
-        return System.currentTimeMillis();
+        long id = System.currentTimeMillis();
+        if (id <= this.lastFormationId) {
+            id = this.lastFormationId + 1L;
+        }
+        while (this.formationMap.containsKey(id)) {
+            ++id;
+        }
+        this.lastFormationId = id;
+        return id;
     }
 
     /**

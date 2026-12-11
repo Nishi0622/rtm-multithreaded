@@ -49,11 +49,19 @@ public abstract class PacketCustom implements IMessage {
 
     //鯖側NBT読み出し時などではClientで
     public Entity getEntity(World world) {
+        //ログイン中 (クライアントにまだワールドが無い間) に届いたパケットは、相手が見つからないものとして扱う
+        //(元はここで NullPointerException になり、Forge に接続ごと切られていた)
+        if (world == null) {
+            return null;
+        }
         int id = this.targetData.getInteger("EntityId");
         return world.getEntityByID(id);
     }
 
     public TileEntity getTileEntity(World world) {
+        if (world == null) {
+            return null;
+        }
         int x = this.targetData.getInteger("PosX");
         int y = this.targetData.getInteger("PosY");
         int z = this.targetData.getInteger("PosZ");

@@ -6,6 +6,7 @@ package jp.kaiz.kaizpatch.fixrtm.model
 
 import jp.kaiz.kaizpatch.KaizPatchX
 import jp.kaiz.kaizpatch.fixrtm.cachedModelLoaderExecutor
+import jp.kaiz.kaizpatch.fixrtm.caching.DirectByteArrayInputStream
 import jp.kaiz.kaizpatch.fixrtm.caching.ModelPackBasedCache
 import jp.kaiz.kaizpatch.fixrtm.caching.TaggedFileManager
 import jp.kaiz.kaizpatch.fixrtm.fixCacheDir
@@ -234,7 +235,11 @@ object CachedPolygonModel {
         }
 
         override fun deserialize(stream: InputStream): PolygonModel {
-            return CachedModel(stream)
+            if (stream is DirectByteArrayInputStream) {
+                return CachedModel(ByteReader(stream.array(), stream.position(), stream.limit()))
+            }
+            val bytes = stream.readBytes()
+            return CachedModel(ByteReader(bytes, 0, bytes.size))
         }
     }
 
@@ -318,11 +323,15 @@ object CachedPolygonModel {
             LoadedModelLru.remove(this)
         }
 
-        @Synchronized
         fun copyForScriptInit(): PolygonModel? {
-            ensureLoadedForSharedUse()
-            val current = loadedModel ?: return null
-            return current.deepCopy()
+            // ロックの中でやるのは「読み込まれた中身を手に入れる」まで。写すのはロックの外
+            // (同じモデルを使う読み込みどうしが、写し終わるまで順番待ちになっていた)。
+            // 写しは法線を計算し直さない: 中身はキャッシュから読んだ共有モデルと同じ値になる。
+            val current = synchronized(this) {
+                ensureLoadedForSharedUse()
+                loadedModel
+            } ?: return null
+            return current.copyKeepingNormals()
         }
 
         @Synchronized
@@ -569,11 +578,62 @@ object CachedPolygonModel {
         val maxWeight: Long,
     )
 
-    private class CachedModel(file: InputStream) : PolygonModel() {
+    /**
+     * バイト配列をじかに読む (DataInputStream と同じ並び: ビッグエンディアン)。
+     * 範囲を越えたら EOFException (壊れたキャッシュは FileCache が消して作り直す)。
+     */
+    private class ByteReader(private val bytes: ByteArray, private var pos: Int, private val end: Int) {
+        fun readByte(): Byte {
+            if (pos >= end) throw EOFException()
+            return bytes[pos++]
+        }
+
+        fun readUnsignedByte(): Int = readByte().toInt() and 0xFF
+
+        fun readInt(): Int {
+            val p = pos
+            if (p + 4 > end) throw EOFException()
+            pos = p + 4
+            return ((bytes[p].toInt() and 0xFF) shl 24) or
+                    ((bytes[p + 1].toInt() and 0xFF) shl 16) or
+                    ((bytes[p + 2].toInt() and 0xFF) shl 8) or
+                    (bytes[p + 3].toInt() and 0xFF)
+        }
+
+        fun readFloat(): Float = java.lang.Float.intBitsToFloat(readInt())
+
+        private fun peekUnsignedShort(): Int {
+            if (pos + 2 > end) throw EOFException()
+            return ((bytes[pos].toInt() and 0xFF) shl 8) or (bytes[pos + 1].toInt() and 0xFF)
+        }
+
+        /** 文字列は数が少ないので、元と同じ読み方をその部分だけに使う */
+        fun readUTF(): String {
+            val length = 2 + peekUnsignedShort()
+            if (pos + length > end) throw EOFException()
+            val value = DataInputStream(ByteArrayInputStream(bytes, pos, length)).readUTF()
+            pos += length
+            return value
+        }
+
+        fun readUTFNullable(): String? {
+            val utfLength = peekUnsignedShort()
+            if (utfLength == 0xFFFF) {
+                pos += 2
+                return null
+            }
+            val length = 2 + utfLength
+            if (pos + length > end) throw EOFException()
+            val value = (DataInputStream(ByteArrayInputStream(bytes, pos, length)) as DataInput).readUTFNullable()
+            pos += length
+            return value
+        }
+    }
+
+    private class CachedModel(reader: ByteReader) : PolygonModel() {
         private val materials = mutableMapOf<String, Material>()
 
         init {
-            val reader = DataInputStream(file) as DataInput
             drawMode = reader.readInt()
             accuracy = readVecAccuracy(reader)
             readSizeBox(reader)
@@ -585,13 +645,13 @@ object CachedPolygonModel {
             }
         }
 
-        private fun readVecAccuracy(reader: DataInput) = when (val value = reader.readUnsignedByte()) {
+        private fun readVecAccuracy(reader: ByteReader) = when (val value = reader.readUnsignedByte()) {
             0 -> VecAccuracy.LOW
             1 -> VecAccuracy.MEDIUM
             else -> error("invalid VecAccuracy: $value")
         }
 
-        private fun readSizeBox(reader: DataInput) {
+        private fun readSizeBox(reader: ByteReader) {
             sizeBox[0] = reader.readFloat()
             sizeBox[1] = reader.readFloat()
             sizeBox[2] = reader.readFloat()
@@ -600,7 +660,7 @@ object CachedPolygonModel {
             sizeBox[5] = reader.readFloat()
         }
 
-        private fun readGroupObject(reader: DataInput): GroupObject {
+        private fun readGroupObject(reader: ByteReader): GroupObject {
             val obj = GroupObject(reader.readUTF(), reader.readByte().toInt())
             obj.smoothingAngle = reader.readFloat()
             repeat(reader.readInt()) {
@@ -609,7 +669,7 @@ object CachedPolygonModel {
             return obj
         }
 
-        private fun readFace(reader: DataInput): Face {
+        private fun readFace(reader: ByteReader): Face {
             val material = reader.readByte().toInt()
             val size = reader.readInt()
             val face = Face(size, material)
@@ -624,7 +684,7 @@ object CachedPolygonModel {
             return face
         }
 
-        private fun readVertex(reader: DataInput): Vertex {
+        private fun readVertex(reader: ByteReader): Vertex {
             return Vertex.create(
                 reader.readFloat(),
                 reader.readFloat(),
@@ -633,7 +693,7 @@ object CachedPolygonModel {
             )
         }
 
-        private fun readTextureCoordinate(reader: DataInput): TextureCoordinate {
+        private fun readTextureCoordinate(reader: ByteReader): TextureCoordinate {
             return TextureCoordinate.create(
                 reader.readFloat(),
                 reader.readFloat(),
@@ -641,7 +701,7 @@ object CachedPolygonModel {
             )
         }
 
-        private fun readMaterial(reader: DataInput): Material {
+        private fun readMaterial(reader: ByteReader): Material {
             return Material(reader.readByte(), reader.readUTFNullable()?.let { ResourceLocation(it) })
         }
 

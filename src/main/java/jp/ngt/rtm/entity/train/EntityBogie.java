@@ -36,6 +36,16 @@ import java.util.List;
 import java.util.UUID;
 
 public class EntityBogie extends Entity implements Lockable {
+    /**
+     * 車両を描画する距離 (バニラは当たり判定の大きさで決まり、約140ブロックで消える)
+     */
+    @SideOnly(Side.CLIENT)
+    @Override
+    public boolean isInRangeToRenderDist(double distSq) {
+        int range = RTMConfig.vehicleRenderDistance;
+        return range > 0 ? distSq < (double) range * (double) range : super.isInRangeToRenderDist(distSq);
+    }
+
     private static final ResourceLocation JOINT_SOUND = new ResourceLocation("rtm", "train.joint");
     private static final ResourceLocation JOINT_SOUND_REVERB = new ResourceLocation("rtm", "train.joint_reverb");
     /**

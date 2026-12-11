@@ -148,7 +148,21 @@ class DataMap {
         val sync = flag and SYNC_FLAG != 0
         val onServerSide = sync && NGTUtil.isServer()
         if (!sync || onServerSide || entity == null || entity is Item) {
+            // 鯖で同じ値を書き直したときは、クライアントへ知らせ直さない。
+            // (鯖のスクリプトが毎 tick 同じ値を書くと、装置ならそのたびに装置の更新パケット (中身はまるごと) が見ている人全員へ飛び、
+            //  受け取ったクライアントでは地形の描き直しが起きていた)
+            if (onServerSide && skipSameValue && sameValue(map[key], value)) return
             map[key] = value
+        } else if (skipSameValue) {
+            // クライアントから鯖へ送るとき、鯖から届いている値と同じなら送らない。
+            // 鯖のスクリプトも同じ項目を書き換えていて値が揃わないときは、同じ値を送るのは 1 秒に 1 回までにする。
+            // (描画スクリプトが毎フレーム同じ値を書くと、毎フレーム鯖へパケットが飛び、
+            //  鯖は受け取るたびに装置を更新し直して、近くのクライアントで地形の描き直しが続いていた)
+            if (sameValue(map[key], value)) return
+            val now = System.currentTimeMillis()
+            val sent = lastSent[key]
+            if (sent != null && now - sent.time < RESEND_MILLIS && sameValue(sent.value, value)) return
+            lastSent[key] = Sent(value, now)
         }
 
         if (sync) {
@@ -361,7 +375,28 @@ class DataMap {
         }
     }
 
+    /** クライアントから鯖へ最後に送った値 (描画スクリプトから書かれる項目だけなので、数は少ない) */
+    private val lastSent = HashMap<DataKey, Sent>()
+
+    private class Sent(val value: DataEntry<*>, val time: Long)
+
     companion object {
+        /** 同じ値を送り直すまでの間 (ミリ秒) */
+        private const val RESEND_MILLIS = 1000L
+
+        /** falseなら毎回送る元の動き (比べるためのスイッチ: -Dkaizpatch.dataMapSkipSame=false) */
+        @JvmField
+        var skipSameValue = System.getProperty("kaizpatch.dataMapSkipSame", "true") != "false"
+
+        /** 中身が同じか (文字列・数・真偽だけ見る。ほかの種類は「違う」として毎回送る) */
+        private fun sameValue(old: DataEntry<*>?, value: DataEntry<*>): Boolean {
+            if (old == null || old.javaClass != value.javaClass || old.flag != value.flag) return false
+            return when (value) {
+                is DataEntryString, is DataEntryInt, is DataEntryDouble, is DataEntryBoolean -> old.get() == value.get()
+                else -> false
+            }
+        }
+
         const val SYNC_FLAG: Int = 1
         const val SAVE_FLAG: Int = 2
 

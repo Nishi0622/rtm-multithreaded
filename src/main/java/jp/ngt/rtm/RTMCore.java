@@ -101,6 +101,7 @@ public final class RTMCore {
     @Mod.EventHandler
     public void construct(FMLConstructionEvent event) {
         FIXFileLoader.INSTANCE.load();
+        jp.ngt.ngtlib.io.NGTFileLoader.prepareListing();//mods以下の一覧を裏で先に作る
     }
 
     @EventHandler

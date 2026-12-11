@@ -48,6 +48,9 @@ public class PacketLargeRailBase implements IMessage, IMessageHandler<PacketLarg
     @Override
     public IMessage onMessage(PacketLargeRailBase message, MessageContext ctx) {
         World world = NGTUtil.getClientWorld();
+        if (world == null) {
+            return null;//ログイン中 (まだワールドが無い)
+        }
         TileEntity tile = world.getTileEntity(message.x, message.y, message.z);
         if (tile instanceof TileEntityLargeRailBase) {
             TileEntityLargeRailBase tile0 = (TileEntityLargeRailBase) tile;

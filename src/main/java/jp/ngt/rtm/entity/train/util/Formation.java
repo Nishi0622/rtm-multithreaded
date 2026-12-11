@@ -8,8 +8,11 @@ import jp.ngt.rtm.entity.train.EntityBogie;
 import jp.ngt.rtm.entity.train.EntityTrainBase;
 import jp.ngt.rtm.entity.train.util.TrainState.TrainStateType;
 import jp.ngt.rtm.network.PacketFormation;
+import net.minecraft.entity.Entity;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
+import net.minecraft.util.MathHelper;
+import net.minecraft.world.World;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -23,6 +26,13 @@ import java.util.stream.Stream;
  */
 public class Formation {
     public final long id;
+
+    //位置パケットを送るtickを編成でそろえるための覚え (VehicleTrackerEntryが使う。保存しない)
+    public int sendDecisionTick = Integer.MIN_VALUE;
+    public boolean sendNow;
+    public boolean sendInitialized;
+    public int lastSendTick;
+    public long lastSendNanos;
     public FormationEntry[] entries;
 
     private EntityTrainBase controlCar;
@@ -96,6 +106,13 @@ public class Formation {
     }
 
     private void setEntry(FormationEntry entry, int par2) {
+        if (par2 < 0) {
+            return;
+        }
+        if (par2 >= this.entries.length) {
+            //保存後に他の車両が消えて編成が短くなっていた場合。読み込みを失敗させず、編成を伸ばして受け入れる
+            this.entries = Arrays.copyOf(this.entries, par2 + 1);
+        }
         this.entries[par2] = entry;
     }
 
@@ -364,6 +381,56 @@ public class Formation {
                 }
                 prevTrain = train;
             }
+        }
+
+        for (FormationEntry entry : this.entries) {
+            if (entry != null) {
+                EntityTrainBase train = entry.train;
+                syncChunk(train);
+                if (train.existBogies()) {
+                    syncChunk(train.getBogie(0));
+                    syncChunk(train.getBogie(1));
+                }
+            }
+        }
+    }
+
+    /**
+     * Entityの位置に合わせて、所属するチャンクを直す。<br>
+     * 車両と台車は先頭車の更新の中で動かすので、自分の更新が来るまで所属チャンクが前の位置のままになる。
+     * その間に保存されると座標と保存先のチャンクが食い違い、Cauldron系のサーバーは読み込み時にそのEntityを消す。<br>
+     * (World.updateEntityWithOptionalForce が各Entityの更新後に行う処理と同じ)
+     */
+    private static void syncChunk(Entity entity) {
+        if (entity == null || entity.isDead) {
+            return;
+        }
+        World world = entity.worldObj;
+        if (world == null) {
+            return;
+        }
+        int cx = MathHelper.floor_double(entity.posX / 16.0D);
+        int cy = MathHelper.floor_double(entity.posY / 16.0D);
+        int cz = MathHelper.floor_double(entity.posZ / 16.0D);
+        if (entity.addedToChunk && entity.chunkCoordX == cx && entity.chunkCoordY == cy && entity.chunkCoordZ == cz) {
+            return;
+        }
+        //まだワールドに追加されていないEntityは触らない
+        if (!entity.addedToChunk) {
+            return;
+        }
+        //チャンクごとアンロードされた車両も編成には残っている。ワールドにいないものをチャンクに入れると複製になる
+        if (world.getEntityByID(entity.getEntityId()) != entity) {
+            return;
+        }
+        if (world.getChunkProvider().chunkExists(entity.chunkCoordX, entity.chunkCoordZ)) {
+            world.getChunkFromChunkCoords(entity.chunkCoordX, entity.chunkCoordZ).removeEntityAtIndex(entity, entity.chunkCoordY);
+        }
+        if (world.getChunkProvider().chunkExists(cx, cz)) {
+            entity.addedToChunk = true;
+            world.getChunkFromChunkCoords(cx, cz).addEntity(entity);
+        } else {
+            entity.addedToChunk = false;
         }
     }
 }

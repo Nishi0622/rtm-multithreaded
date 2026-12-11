@@ -45,6 +45,7 @@ public final class RTMTickHandlerClient {
     @SubscribeEvent
     public void onClientTick(ClientTickEvent event)//runGameLoop()内で複数回呼ばれる
     {
+        jp.kaiz.kaizpatch.client.TileEntityListFix.check(NGTUtilClient.getMinecraft());
         World world = NGTUtilClient.getMinecraft().theWorld;
         if (!NGTUtilClient.getMinecraft().isGamePaused() && world != null) {
             if (event.phase == Phase.START) {

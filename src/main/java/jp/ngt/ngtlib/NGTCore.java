@@ -47,6 +47,7 @@ public class NGTCore {
 
     @EventHandler
     public void preInit(FMLPreInitializationEvent event) {
+        jp.ngt.ngtlib.io.ScriptUtil.prepare();
         Configuration cfg = new Configuration(event.getSuggestedConfigurationFile());
         try {
             cfg.load();

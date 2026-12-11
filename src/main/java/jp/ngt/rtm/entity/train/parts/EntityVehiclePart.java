@@ -1,5 +1,6 @@
 package jp.ngt.rtm.entity.train.parts;
 
+import jp.ngt.rtm.RTMConfig;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import jp.ngt.ngtlib.math.PooledVec3;
@@ -18,6 +19,16 @@ import java.util.List;
 import java.util.UUID;
 
 public abstract class EntityVehiclePart extends Entity {
+    /**
+     * 車両を描画する距離 (バニラは当たり判定の大きさで決まり、約140ブロックで消える)
+     */
+    @SideOnly(Side.CLIENT)
+    @Override
+    public boolean isInRangeToRenderDist(double distSq) {
+        int range = RTMConfig.vehicleRenderDistance;
+        return range > 0 ? distSq < (double) range * (double) range : super.isInRangeToRenderDist(distSq);
+    }
+
     /**
      * 設置してあるならtrue, 列車の上にあるならfalse
      */

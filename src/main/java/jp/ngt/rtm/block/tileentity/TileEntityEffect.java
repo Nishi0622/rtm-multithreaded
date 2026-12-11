@@ -53,6 +53,15 @@ public class TileEntityEffect extends TileEntity {
         nbt.setInteger("count", this.tickCount);
     }
 
+    /**
+     * shouldUpdateAsAtomicBomb()が常にfalseなので、updateEntity()は何もしない。<br>
+     * 毎tick更新する一覧に入れない (伯方では3.5万個あり、何もしないのに毎tick巡回されていた)
+     */
+    @Override
+    public boolean canUpdate() {
+        return false;
+    }
+
     @Override
     public void updateEntity() {
         super.updateEntity();

@@ -62,6 +62,9 @@ public class PacketWire implements IMessage, IMessageHandler<PacketWire, IMessag
     @Override
     public IMessage onMessage(PacketWire message, MessageContext ctx) {
         World world = NGTUtil.getClientWorld();
+        if (world == null) {
+            return null;//ログイン中 (まだワールドが無い)
+        }
         TileEntityElectricalWiring tile = null;
         if (message.isBlock) {
             TileEntity tile1 = world.getTileEntity(message.x, message.y, message.z);

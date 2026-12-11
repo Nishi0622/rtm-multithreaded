@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.Enumeration;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
@@ -78,7 +79,88 @@ public class RTMResourceManager implements IResourceManager {
         throw new FileNotFoundException(par1.toString());
     }
 
+    /**
+     * zipの中のファイル名の一覧 (zipのパス+文字コードごと)。<br>
+     * 元は音を1つ引くたびにzipを開いて中を先頭から全部たどっていた (起動時のサウンド登録で、音の数だけ繰り返す)。
+     * 名前の一覧だけ覚えておき、選び方は元と同じ (「リソースのパスに、ファイル名が含まれる」最後の1つ)。
+     */
+    private static final ConcurrentHashMap<String, ZipNames> ZIP_NAMES = new ConcurrentHashMap<>();
+    /** falseなら毎回たどる元の動き (比べるためのスイッチ: -Dkaizpatch.soundZipIndex=false) */
+    private static final boolean USE_ZIP_NAMES = !"false".equals(System.getProperty("kaizpatch.soundZipIndex"));
+
+    private static final class ZipNames {
+        final long size;
+        final long modified;
+        /** 元のやり方だとこの文字コードでは名前が読めず、IllegalArgumentExceptionになるzip */
+        final boolean malformed;
+        final String[] entryNames;
+        final String[] fileNames;
+
+        ZipNames(long size, long modified, boolean malformed, String[] entryNames, String[] fileNames) {
+            this.size = size;
+            this.modified = modified;
+            this.malformed = malformed;
+            this.entryNames = entryNames;
+            this.fileNames = fileNames;
+        }
+    }
+
+    private static ZipNames getZipNames(String zipPath, Charset encoding) throws IOException {
+        File file = new File(zipPath);
+        long size = file.length();
+        long modified = file.lastModified();
+        String key = encoding.name() + '|' + zipPath;
+        ZipNames names = ZIP_NAMES.get(key);
+        if (names != null && names.size == size && names.modified == modified) {
+            return names;
+        }
+
+        List<String> entryNames = new ArrayList<>();
+        List<String> fileNames = new ArrayList<>();
+        boolean malformed = false;
+        try (ZipFile zip = new ZipFile(zipPath, encoding)) {
+            Enumeration<? extends ZipEntry> enu = zip.entries();
+            while (enu.hasMoreElements()) {
+                ZipEntry ze = enu.nextElement();
+                if (!ze.isDirectory()) {
+                    entryNames.add(ze.getName());
+                    fileNames.add(new File(zipPath, ze.getName()).getName());
+                }
+            }
+        } catch (IllegalArgumentException e) {
+            malformed = true;
+        }
+        names = new ZipNames(size, modified, malformed, entryNames.toArray(new String[0]), fileNames.toArray(new String[0]));
+        ZIP_NAMES.put(key, names);
+        return names;
+    }
+
     private InputStream getInputStreamFromZip(String zipPath, ResourceLocation par1, Charset encoding) throws IOException {
+        if (USE_ZIP_NAMES) {
+            ZipNames names = getZipNames(zipPath, encoding);
+            if (names.malformed) {
+                throw new IllegalArgumentException("MALFORMED");//元と同じく、呼び出し側が別の文字コードで読み直す
+            }
+            String resourcePath = par1.getResourcePath();
+            String found = null;
+            for (int i = 0; i < names.fileNames.length; ++i) {
+                if (resourcePath.contains(names.fileNames[i])) {
+                    found = names.entryNames[i];
+                }
+            }
+            if (found == null) {
+                return null;
+            }
+            //元と同じく、zipは閉じない (返したストリームが使い終わるまで開いている必要がある)
+            ZipFile zip = new ZipFile(zipPath, encoding);
+            ZipEntry ze = zip.getEntry(found);
+            if (ze != null) {
+                return zip.getInputStream(ze);
+            }
+            zip.close();
+            //名前で引けなかった (ありえないはず) ときは、元のやり方で探す
+        }
+
         InputStream stream = null;
         ZipFile zip = new ZipFile(zipPath, encoding);
         Enumeration<? extends ZipEntry> enu = zip.entries();

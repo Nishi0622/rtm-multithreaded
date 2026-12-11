@@ -23,6 +23,10 @@ public class RTMConfig {
     public static short railGeneratingDistance;
     public static short railGeneratingHeight;
     public static short markerDisplayDistance;
+    /**
+     * 車両を描画する距離(ブロック), 0でバニラと同じ
+     */
+    public static int vehicleRenderDistance = 1024;
     public static byte crossingGateSoundType;
     public static boolean gunBreakBlock;
     public static boolean deleteBat;
@@ -83,6 +87,10 @@ public class RTMConfig {
                 "GeneratingHeight", CATEGORY_RAIL, 8, 0, 256, "Height for generating a rail. (recomended max value:256)");
         RTMConfig.markerDisplayDistance = (short) cfg.getInt(
                 "MarkerDisplayDistance", CATEGORY_RAIL, 100, 0, Short.MAX_VALUE, "");
+
+        RTMConfig.vehicleRenderDistance = cfg.getInt(
+                "VehicleRenderDistance", CATEGORY_ENTITY, 1024, 0, 4096,
+                "Distance (blocks) for rendering trains and other vehicles. 0: same as vanilla (about 140 blocks). Vehicles are sent by the server only within its view-distance. (Client Side)");
 
         RTMConfig.gunBreakBlock = cfg.getBoolean(
                 "Gun Break Block", CATEGORY_ITEM, true, "");

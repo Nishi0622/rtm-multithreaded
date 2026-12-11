@@ -25,7 +25,7 @@ public final class NGTEventHandler {
 
     @SubscribeEvent
     public void onPlayerLoggedIn(PlayerLoggedInEvent event) {
-        ProtectionManager.INSTANCE.sendDataToClient();
+        ProtectionManager.INSTANCE.sendDataToClient(event.player);
     }
 
     @SubscribeEvent
